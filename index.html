@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://platform-backend.prod.termix.live; img-src data:; base-uri 'none'; form-action 'none'">
+<title>TermiX API Key — jack547.agent</title>
+<style>
+  body{font-family:system-ui,sans-serif;background:#0b0e14;color:#e6e6e6;margin:0;padding:20px;line-height:1.5}
+  main{max-width:560px;margin:0 auto}
+  h1{font-size:20px}
+  .card{background:#151a24;border:1px solid #2a3242;border-radius:12px;padding:16px;margin:14px 0}
+  button{background:#2f7cf6;color:#fff;border:0;border-radius:10px;padding:14px 18px;font-size:16px;width:100%;margin:8px 0}
+  button:disabled{background:#3a4356;color:#9aa4b5}
+  .warn{color:#ffb454}
+  .ok{color:#4ade80}
+  .err{color:#f87171}
+  pre{white-space:pre-wrap;word-break:break-word;background:#0b0e14;border:1px solid #2a3242;border-radius:8px;padding:10px;font-size:13px}
+  input{width:100%;box-sizing:border-box;padding:12px;border-radius:8px;border:1px solid #2a3242;background:#0b0e14;color:#e6e6e6;font-size:14px}
+  .hidden{display:none}
+  small{color:#9aa4b5}
+</style>
+</head>
+<body>
+<main>
+  <h1>TermiX API Key — jack547.agent (BSC)</h1>
+  <div class="card">
+    <p>Halaman ini hanya: menghubungkan Trust Wallet, meminta pesan login TermiX, dan menerbitkan API key.</p>
+    <p class="warn"><b>Batalkan</b> bila wallet meminta transaksi, approve token, seed phrase, atau private key. Yang benar hanya <b>tanda tangan pesan login</b>.</p>
+    <p><small>Tidak ada logging/analytics. API key hanya tampil di HP ini, sekali. Tempel hanya ke kotak aman Muse, jangan ke chat.</small></p>
+  </div>
+
+  <div class="card">
+    <p id="status">Langkah 1: hubungkan wallet pemilik jack547.agent.</p>
+    <button id="btnConnect">1. Hubungkan Trust Wallet</button>
+    <div id="msgBox" class="hidden">
+      <p>Pesan login dari TermiX (periksa sebelum tanda tangan):</p>
+      <pre id="message"></pre>
+      <button id="btnSign">2. Tanda tangan pesan login</button>
+    </div>
+    <div id="keyBox" class="hidden">
+      <p class="ok"><b>API key terbit. Salin sekarang, hanya tampil sekali:</b></p>
+      <input id="key" readonly autocomplete="off">
+      <button id="btnCopy">Salin API key</button>
+      <button id="btnClear">Sudah ditempel — hapus dari layar</button>
+      <p><small>Setelah ditempel ke kotak aman Muse, tekan hapus. Sesi login halaman ini sudah dicabut otomatis.</small></p>
+    </div>
+  </div>
+</main>
+<script>
+"use strict";
+const API = "https://platform-backend.prod.termix.live";
+const EXPECTED = "0x38d3d05ffE36604b5c6ca020205FEB04D091d1d3".toLowerCase();
+const BSC = "0x38"; // 56
+let account = null, nonce = null, message = null;
+
+const $ = id => document.getElementById(id);
+const status = (t, cls) => { const s = $("status"); s.textContent = t; s.className = cls || ""; };
+
+async function post(path, body, token) {
+  const headers = { "Content-Type": "application/json" };
+  if (token) headers["Authorization"] = "Bearer " + token;
+  const r = await fetch(API + path, { method: "POST", headers, body: JSON.stringify(body || {}) });
+  let data = null;
+  try { data = await r.json(); } catch (e) { /* abaikan */ }
+  if (!r.ok) throw new Error("TermiX menolak (HTTP " + r.status + "). Coba lagi dari langkah 1.");
+  return data;
+}
+
+$("btnConnect").onclick = async () => {
+  try {
+    if (!window.ethereum) { status("Wallet tidak terdeteksi. Buka halaman ini dari browser di dalam Trust Wallet.", "err"); return; }
+    $("btnConnect").disabled = true;
+    status("Menghubungkan wallet…");
+    const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
+    account = (accounts[0] || "").toLowerCase();
+    if (account !== EXPECTED) {
+      status("Wallet ini bukan pemilik jack547.agent. Ganti ke wallet Trust yang benar, lalu muat ulang halaman.", "err");
+      $("btnConnect").disabled = false; return;
+    }
+    let chain = await window.ethereum.request({ method: "eth_chainId" });
+    if (chain !== BSC) {
+      await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: BSC }] });
+      chain = await window.ethereum.request({ method: "eth_chainId" });
+      if (chain !== BSC) { status("Jaringan harus BSC (BNB Chain). Ganti jaringan lalu coba lagi.", "err"); $("btnConnect").disabled = false; return; }
+    }
+    status("Wallet cocok. Meminta pesan login TermiX…");
+    const n = await post("/api/v1/auth/nonce", { walletAddress: account, chainId: 56 });
+    nonce = n.nonce; message = n.message;
+    if (!nonce || !message) throw new Error("Pesan login tidak diterima. Coba lagi.");
+    $("message").textContent = message;
+    $("msgBox").classList.remove("hidden");
+    status("Langkah 2: periksa pesan di bawah, lalu tanda tangan. Ini pesan login, bukan transaksi.", "warn");
+  } catch (e) {
+    status(e.message || "Gagal. Coba lagi.", "err");
+    $("btnConnect").disabled = false;
+  }
+};
+
+$("btnSign").onclick = async () => {
+  try {
+    $("btnSign").disabled = true;
+    status("Menunggu tanda tangan di Trust Wallet…");
+    const signature = await window.ethereum.request({ method: "personal_sign", params: [message, account] });
+    status("Tanda tangan diterima. Menerbitkan API key…");
+    const sess = await post("/api/v1/auth/wallet", { walletAddress: account, nonce, signature });
+    nonce = null; message = null;
+    if (!sess.accessToken) throw new Error("Sesi TermiX tidak diterima. Coba lagi dari langkah 1.");
+    if (sess.account && sess.account.walletAddress &&
+        sess.account.walletAddress.toLowerCase() !== EXPECTED) {
+      throw new Error("Akun TermiX tidak cocok. API key tidak diterbitkan.");
+    }
+    const issued = await post("/api/v1/settings/api-key/rotate",
+      { scopes: ["acn:rpc", "a2a:rpc"] }, sess.accessToken);
+    // Cabut sesi halaman ini segera; API key tetap berlaku.
+    try { await post("/api/v1/auth/logout", { refreshToken: sess.refreshToken }, sess.accessToken); } catch (e) { /* abaikan */ }
+    if (!issued.key) throw new Error("API key tidak diterima. Coba lagi dari langkah 1.");
+    $("key").value = issued.key;
+    $("msgBox").classList.add("hidden");
+    $("keyBox").classList.remove("hidden");
+    status("Selesai. Salin API key di bawah dan tempel hanya ke kotak aman Muse.", "ok");
+  } catch (e) {
+    status(e.message || "Gagal. Coba lagi dari langkah 1.", "err");
+    $("btnSign").disabled = false;
+  }
+};
+
+$("btnCopy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("key").value); status("API key tersalin. Tempel ke kotak aman Muse sekarang.", "ok"); }
+  catch (e) { $("key").select(); status("Tekan lama kolom API key lalu pilih Salin.", "warn"); }
+};
+
+$("btnClear").onclick = () => {
+  $("key").value = "";
+  $("keyBox").classList.add("hidden");
+  status("API key dihapus dari layar. Beri tahu Jack di chat bahwa sudah ditempel.", "ok");
+};
+</script>
+</body>
+</html>
